@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🌳 LeetCode Skill Graph</title>
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+    <!-- Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.28.1/cytoscape.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/dagre/0.8.5/dagre.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/cytoscape-dagre@2.5.0/cytoscape-dagre.min.js"></script>
+
+    <style>
+        :root {
+            --bg-dark: #050508;
+            --glass-bg: rgba(20, 20, 30, 0.6);
+            --glass-border: rgba(255, 255, 255, 0.08);
+            --text-main: #ffffff;
+            --text-dim: #8ba1b8;
+
+            --neon-green: #00ff9d;
+            --neon-blue: #00d2ff;
+            --neon-purple: #bd00ff;
+            --neon-red: #ff4d4d;
+            --neon-yellow: #ffea00;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            outline: none;
+        }
+
+        body {
+            font-family: 'Outfit', sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            background-image:
+                radial-gradient(circle at 10% 20%, rgba(0, 210, 255, 0.05) 0%, transparent 40%),
+                radial-gradient(circle at 90% 80%, rgba(189, 0, 255, 0.05) 0%, transparent 40%);
+        }
+
+        /* --- UI Overlay --- */
+        .ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 24px 32px;
+            pointer-events: none;
+            z-index: 10;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .brand {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            pointer-events: auto;
+        }
+
+        h1 {
+            font-size: 2.2rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            background: linear-gradient(135deg, #fff 0%, var(--text-dim) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 0 30px rgba(255, 255, 255, 0.1);
+        }
+
+        .subtitle {
+            font-size: 0.9rem;
+            color: var(--text-dim);
+            font-weight: 400;
+        }
+
+        .stats-container {
+            display: flex;
+            gap: 16px;
+            pointer-events: auto;
+        }
+
+        .stat-card {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            border-radius: 16px;
+            padding: 12px 24px;
+            min-width: 140px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+            transition: transform 0.2s ease, border-color 0.2s;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-2px);
+            border-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .stat-value {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--neon-blue);
+            text-shadow: 0 0 15px rgba(0, 210, 255, 0.4);
+        }
+
+        .stat-label {
+            font-size: 0.75rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-top: 4px;
+        }
+
+        /* --- Graph Container --- */
+        #cy {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* --- Activity Heatmap (Bottom Center) --- */
+        .activity-panel {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            padding: 20px;
+            border-radius: 20px;
+            pointer-events: auto;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 20;
+        }
+
+        .activity-title {
+            font-size: 0.8rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            margin-bottom: 5px;
+        }
+
+        .heatmap-grid {
+            display: grid;
+            grid-template-columns: repeat(52, 1fr);
+            /* Weeks */
+            grid-template-rows: repeat(7, 1fr);
+            /* Days */
+            gap: 3px;
+            width: max-content;
+        }
+
+        .day-cell {
+            width: 10px;
+            height: 10px;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 2px;
+            transition: all 0.2s;
+            position: relative;
+        }
+
+        .day-cell:hover {
+            transform: scale(1.5);
+            z-index: 10;
+            border: 1px solid #fff;
+        }
+
+        .day-cell.l1 {
+            background: rgba(0, 255, 157, 0.2);
+        }
+
+        .day-cell.l2 {
+            background: rgba(0, 255, 157, 0.4);
+        }
+
+        .day-cell.l3 {
+            background: rgba(0, 255, 157, 0.7);
+            box-shadow: 0 0 5px var(--neon-green);
+        }
+
+        .day-cell.l4 {
+            background: #00ff9d;
+            box-shadow: 0 0 10px var(--neon-green);
+        }
+
+        [data-tooltip]:hover::after {
+            content: attr(data-tooltip);
+            position: absolute;
+            bottom: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #000;
+            color: #fff;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.7rem;
+            white-space: nowrap;
+            pointer-events: none;
+            border: 1px solid var(--neon-blue);
+            z-index: 100;
+        }
+
+        /* --- Legend --- */
+        .legend {
+            position: absolute;
+            bottom: 30px;
+            left: 32px;
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            padding: 20px;
+            border-radius: 20px;
+            pointer-events: auto;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            z-index: 20;
+        }
+
+        .legend-title {
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: var(--text-dim);
+            margin-bottom: 4px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 0.9rem;
+            color: #eee;
+            font-weight: 500;
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            box-shadow: 0 0 10px currentColor;
+        }
+
+        .dot.lesson {
+            border-radius: 2px;
+            background: #fff;
+            box-shadow: 0 0 10px #fff;
+        }
+
+        /* --- Modal --- */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(8px);
+            z-index: 100;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal-overlay.open {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .modal-card {
+            background: #14141f;
+            width: 90%;
+            max-width: 650px;
+            max-height: 85vh;
+            border-radius: 24px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            display: flex;
+            flex-direction: column;
+            transform: scale(0.95);
+            transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+            overflow: hidden;
+        }
+
+        .modal-overlay.open .modal-card {
+            transform: scale(1);
+        }
+
+        .modal-header {
+            padding: 24px 32px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        .modal-title h2 {
+            font-size: 1.8rem;
+            font-weight: 700;
+            margin-bottom: 8px;
+            color: #fff;
+        }
+
+        .modal-subtitle {
+            font-size: 0.9rem;
+            color: var(--text-dim);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .progress-pill {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            color: #fff;
+        }
+
+        .close-btn {
+            background: none;
+            border: none;
+            color: var(--text-dim);
+            font-size: 1.5rem;
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 8px;
+            transition: all 0.2s;
+        }
+
+        .close-btn:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+        }
+
+        .modal-body {
+            padding: 24px 32px;
+            overflow-y: auto;
+        }
+
+        /* Problem List Styles */
+        .problem-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px;
+            margin-bottom: 12px;
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 12px;
+            border: 1px solid transparent;
+            transition: all 0.2s;
+        }
+
+        /* Lesson Item Styles */
+        .lesson-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px;
+            margin-bottom: 12px;
+            background: rgba(255, 255, 255, 0.08);
+            /* Slightly lighter for lessons */
+            border-radius: 12px;
+            border-left: 4px solid #fff;
+            transition: all 0.2s;
+        }
+
+        .lesson-row:hover {
+            background: rgba(255, 255, 255, 0.12);
+        }
+
+        .problem-row:hover {
+            background: rgba(255, 255, 255, 0.06);
+            border-color: rgba(255, 255, 255, 0.1);
+            transform: translateX(4px);
+        }
+
+        .problem-row.completed,
+        .lesson-row.completed {
+            background: rgba(0, 255, 157, 0.05);
+            border-color: rgba(0, 255, 157, 0.1);
+        }
+
+        .lesson-row.completed {
+            border-left-color: var(--neon-green);
+        }
+
+        .problem-info {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .p-title {
+            font-weight: 600;
+            color: #e0e0e0;
+            font-size: 1.05rem;
+        }
+
+        .completed .p-title {
+            color: var(--neon-green);
+            text-decoration: line-through;
+            opacity: 0.8;
+        }
+
+        .p-meta {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.8rem;
+            color: var(--text-dim);
+        }
+
+        .lesson-type {
+            font-weight: 700;
+            text-transform: uppercase;
+            font-size: 0.7rem;
+            letter-spacing: 0.05em;
+            color: #fff;
+            background: rgba(255, 255, 255, 0.2);
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+
+        .diff-tag {
+            font-weight: 700;
+            text-transform: uppercase;
+            font-size: 0.7rem;
+            letter-spacing: 0.05em;
+        }
+
+        .diff-tag.easy {
+            color: var(--neon-green);
+        }
+
+        .diff-tag.medium {
+            color: var(--neon-yellow);
+        }
+
+        .diff-tag.hard {
+            color: var(--neon-red);
+        }
+
+        .p-actions {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .btn-link {
+            text-decoration: none;
+            color: var(--text-dim);
+            font-size: 0.9rem;
+            padding: 8px 12px;
+            border-radius: 8px;
+            transition: all 0.2s;
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        .btn-link:hover {
+            background: var(--neon-blue);
+            color: #000;
+            box-shadow: 0 0 15px rgba(0, 210, 255, 0.4);
+        }
+
+        .btn-read {
+            text-decoration: none;
+            color: #000;
+            background: #fff;
+            font-weight: 600;
+            font-size: 0.9rem;
+            padding: 8px 12px;
+            border-radius: 8px;
+            transition: all 0.2s;
+        }
+
+        .btn-read:hover {
+            box-shadow: 0 0 15px rgba(255, 255, 255, 0.5);
+            transform: translateY(-1px);
+        }
+
+        .toggle-check {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border: 2px solid #444;
+            background: transparent;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: transparent;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .toggle-check.active {
+            border-color: var(--neon-green);
+            background: var(--neon-green);
+            color: #000;
+            box-shadow: 0 0 15px rgba(0, 255, 157, 0.4);
+        }
+
+        .toggle-check svg {
+            width: 20px;
+            height: 20px;
+            fill: currentColor;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #333;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #555;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="ui-layer">
+        <div class="brand">
+            <h1>Algorithmic Mastery</h1>
+            <div class="subtitle">Interactive Dependency Graph</div>
+        </div>
+
+        <div class="stats-container">
+            <div class="stat-card">
+                <div class="stat-value" id="total-progress">0%</div>
+                <div class="stat-label">Mastery</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="problems-solved">0/0</div>
+                <div class="stat-label">Solved</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Graph -->
+    <div id="cy"></div>
+
+    <div class="activity-panel">
+        <div class="activity-title">Activity Log (Yearly)</div>
+        <div class="heatmap-grid" id="heatmap"></div>
+    </div>
+
+    <div class="legend">
+        <div class="legend-title">Nodes</div>
+        <div class="legend-item">
+            <div class="dot lesson"></div> Prerequisite Lessons
+        </div>
+        <div class="legend-title" style="margin-top:8px">Phases</div>
+        <div class="legend-item">
+            <div class="dot" style="color: var(--neon-green); background: currentColor;"></div> Foundations
+        </div>
+        <div class="legend-item">
+            <div class="dot" style="color: var(--neon-yellow); background: currentColor;"></div> Core Patterns
+        </div>
+        <div class="legend-item">
+            <div class="dot" style="color: var(--neon-red); background: currentColor;"></div> Advanced & Mastery
+        </div>
+    </div>
+
+    <!-- Modal -->
+    <div class="modal-overlay" id="modal-overlay">
+        <div class="modal-card">
+            <div class="modal-header">
+                <div class="modal-title">
+                    <h2 id="m-title">Topic Title</h2>
+                    <div class="modal-subtitle">
+                        <span class="progress-pill" id="m-progress">0 / 5 Completed</span>
+                    </div>
+                </div>
+                <button class="close-btn" onclick="closeModal()">×</button>
+            </div>
+            <div class="modal-body" id="m-body">
+                <!-- Content -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- DATA ---
+        const phases = {
+            0: { color: '#ffffff', glow: 'rgba(255, 255, 255, 0.8)' }, // Lessons
+            1: { color: '#00ff9d', glow: 'rgba(0, 255, 157, 0.6)' }, // Green
+            2: { color: '#ffea00', glow: 'rgba(255, 234, 0, 0.6)' }, // Yellow
+            3: { color: '#ff4d4d', glow: 'rgba(255, 77, 77, 0.6)' }, // Red
+            4: { color: '#bd00ff', glow: 'rgba(189, 0, 255, 0.6)' }  // Purple
+        };
+
+        const topics = [
+            // --- Phase 1: Foundations ---
+            {
+                id: 'p1_prep', label: 'PHASE 1 PREP', phase: 0, type: 'lesson', problems: [
+                    { name: "Big O Notation (NeetCode)", type: "Video", url: "https://www.youtube.com/watch?v=BgLTDT03QtU" },
+                    { name: "Arrays vs Linked Lists (ComputerScience)", type: "Video", url: "https://www.youtube.com/watch?v=WwfhLC16bis" },
+                    { name: "Hash Tables Explained (basecs)", type: "Article", url: "https://medium.com/basecs/taking-hash-tables-off-the-shelf-139cbf4752f0" },
+                    { name: "Sliding Window Pattern Strategy", type: "Article", url: "https://leetcode.com/discuss/general-discussion/657507/Sliding-Window-Technique-A-Comprehensive-Guide" }
+                ]
+            },
+            {
+                id: 'arrays', label: 'Arrays & Hashing', phase: 1, problems: [
+                    { name: "Contains Duplicate", diff: "easy", url: "https://leetcode.com/problems/contains-duplicate/", day: 1 },
+                    { name: "Valid Anagram", diff: "easy", url: "https://leetcode.com/problems/valid-anagram/", day: 2 },
+                    { name: "Two Sum", diff: "easy", url: "https://leetcode.com/problems/two-sum/", day: 3 },
+                    { name: "Group Anagrams", diff: "medium", url: "https://leetcode.com/problems/group-anagrams/", day: 4 },
+                    { name: "Top K Frequent Elements", diff: "medium", url: "https://leetcode.com/problems/top-k-frequent-elements/", day: 5 }
+                ]
+            },
+            {
+                id: 'pointers', label: 'Two Pointers', phase: 1, problems: [
+                    { name: "Valid Palindrome", diff: "easy", url: "https://leetcode.com/problems/valid-palindrome/", day: 8 },
+                    { name: "Two Sum II", diff: "medium", url: "https://leetcode.com/problems/two-sum-ii-input-array-is-sorted/", day: 9 },
+                    { name: "3Sum", diff: "medium", url: "https://leetcode.com/problems/3sum/", day: 10 },
+                    { name: "Container With Most Water", diff: "medium", url: "https://leetcode.com/problems/container-with-most-water/", day: 11 }
+                ]
+            },
+            {
+                id: 'window', label: 'Sliding Window', phase: 1, problems: [
+                    { name: "Best Time to Buy Stock", diff: "easy", url: "https://leetcode.com/problems/best-time-to-buy-and-sell-stock/", day: 15 },
+                    { name: "Longest Substring Without Repeat", diff: "medium", url: "https://leetcode.com/problems/longest-substring-without-repeating-characters/", day: 16 },
+                    { name: "Minimum Window Substring", diff: "hard", url: "https://leetcode.com/problems/minimum-window-substring/", day: 17 }
+                ]
+            },
+
+            // --- Phase 2: Core Patterns ---
+            {
+                id: 'p2_prep', label: 'PHASE 2 PREP', phase: 0, type: 'lesson', problems: [
+                    { name: "Recursion & backtracking (Abdul Bari)", type: "Video", url: "https://www.youtube.com/watch?v=N6JZdX0T6bM" },
+                    { name: "Stacks & Queues (William Fiset)", type: "Video", url: "https://www.youtube.com/watch?v=I37kGX-nGYg" },
+                    { name: "Binary Search Visualization", type: "Interactive", url: "https://www.cs.usfca.edu/~galles/visualization/Search.html" },
+                    { name: "Mastering Tree Traversals", type: "Article", url: "https://miro.medium.com/v2/resize:fit:1400/1*CMGDX0yK6tF0x7vXzHjX0A.png" }
+                ]
+            },
+            {
+                id: 'stack', label: 'Stack', phase: 2, problems: [
+                    { name: "Valid Parentheses", diff: "easy", url: "https://leetcode.com/problems/valid-parentheses/", day: 29 },
+                    { name: "Min Stack", diff: "medium", url: "https://leetcode.com/problems/min-stack/", day: 30 },
+                    { name: "Evaluate Reverse Polish", diff: "medium", url: "https://leetcode.com/problems/evaluate-reverse-polish-notation/", day: 31 },
+                    { name: "Daily Temperatures", diff: "medium", url: "https://leetcode.com/problems/daily-temperatures/", day: 32 }
+                ]
+            },
+            {
+                id: 'binary', label: 'Binary Search', phase: 2, problems: [
+                    { name: "Binary Search", diff: "easy", url: "https://leetcode.com/problems/binary-search/", day: 36 },
+                    { name: "Search Rotated Array", diff: "medium", url: "https://leetcode.com/problems/search-in-rotated-sorted-array/", day: 37 },
+                    { name: "Find Minimum Rotated", diff: "medium", url: "https://leetcode.com/problems/find-minimum-in-rotated-sorted-array/", day: 38 }
+                ]
+            },
+            {
+                id: 'linked', label: 'Linked List', phase: 2, problems: [
+                    { name: "Reverse Linked List", diff: "easy", url: "https://leetcode.com/problems/reverse-linked-list/", day: 43 },
+                    { name: "Merge Two Sorted Lists", diff: "easy", url: "https://leetcode.com/problems/merge-two-sorted-lists/", day: 44 },
+                    { name: "Linked List Cycle", diff: "easy", url: "https://leetcode.com/problems/linked-list-cycle/", day: 45 },
+                    { name: "Remove Nth Node", diff: "medium", url: "https://leetcode.com/problems/remove-nth-node-from-end-of-list/", day: 46 }
+                ]
+            },
+            {
+                id: 'trees', label: 'Trees', phase: 2, problems: [
+                    { name: "Invert Binary Tree", diff: "easy", url: "https://leetcode.com/problems/invert-binary-tree/", day: 50 },
+                    { name: "Max Depth Binary Tree", diff: "easy", url: "https://leetcode.com/problems/maximum-depth-of-binary-tree/", day: 51 },
+                    { name: "Same Tree", diff: "easy", url: "https://leetcode.com/problems/same-tree/", day: 52 },
+                    { name: "Level Order Traversal", diff: "medium", url: "https://leetcode.com/problems/binary-tree-level-order-traversal/", day: 53 },
+                    { name: "Lowest Common Ancestor", diff: "medium", url: "https://leetcode.com/problems/lowest-common-ancestor-of-a-binary-tree/", day: 54 }
+                ]
+            },
+
+            // --- Phase 3 & 4 via Prep Nodes ---
+            {
+                id: 'p3_prep', label: 'PHASE 3 PREP', phase: 0, type: 'lesson', problems: [
+                    { name: "Graph Theory Deep Dive", type: "Video", url: "https://www.youtube.com/watch?v=09_LlHjoEiY" },
+                    { name: "Djistra's & A* Visualized", type: "Interactive", url: "https://www.redblobgames.com/pathfinding/a-star/introduction.html" },
+                    { name: "Heaps and Priority Queues", type: "Video", url: "https://www.youtube.com/watch?v=WPqXP_kLsfQ" },
+                    { name: "Backtracking Blueprint", type: "Article", url: "https://leetcode.com/discuss/study-guide/1408181/Backtracking-Blueprint-to-solve-any-problem" }
+                ]
+            },
+            {
+                id: 'heaps', label: 'Heaps & PQ', phase: 3, problems: [
+                    { name: "Kth Largest Element", diff: "medium", url: "https://leetcode.com/problems/kth-largest-element-in-an-array/", day: 57 },
+                    { name: "Top K Frequent", diff: "medium", url: "https://leetcode.com/problems/top-k-frequent-elements/", day: 58 }
+                ]
+            },
+            {
+                id: 'backtrack', label: 'Backtracking', phase: 3, problems: [
+                    { name: "Subsets", diff: "medium", url: "https://leetcode.com/problems/subsets/", day: 62 },
+                    { name: "Combination Sum", diff: "medium", url: "https://leetcode.com/problems/combination-sum/", day: 63 },
+                    { name: "Permutations", diff: "medium", url: "https://leetcode.com/problems/permutations/", day: 64 },
+                    { name: "Word Search", diff: "medium", url: "https://leetcode.com/problems/word-search/", day: 65 }
+                ]
+            },
+            {
+                id: 'dp', label: 'Dynamic Programming', phase: 3, problems: [
+                    { name: "Climbing Stairs", diff: "easy", url: "https://leetcode.com/problems/climbing-stairs/", day: 67 },
+                    { name: "House Robber", diff: "medium", url: "https://leetcode.com/problems/house-robber/", day: 68 },
+                    { name: "Coin Change", diff: "medium", url: "https://leetcode.com/problems/coin-change/", day: 69 },
+                    { name: "Longest Common Subseq", diff: "medium", url: "https://leetcode.com/problems/longest-common-subsequence/", day: 70 }
+                ]
+            },
+            {
+                id: 'graphs', label: 'Graphs', phase: 3, problems: [
+                    { name: "Number of Islands", diff: "medium", url: "https://leetcode.com/problems/number-of-islands/", day: 72 },
+                    { name: "Clone Graph", diff: "medium", url: "https://leetcode.com/problems/clone-graph/", day: 73 },
+                    { name: "Course Schedule", diff: "medium", url: "https://leetcode.com/problems/course-schedule/", day: 74 }
+                ]
+            },
+
+            // Phase 4
+            {
+                id: 'p4_prep', label: 'PHASE 4 PREP', phase: 0, type: 'lesson', problems: [
+                    { name: "Dynamic Programming Patterns", type: "Video", url: "https://www.youtube.com/watch?v=oBt53YbR9Kk" },
+                    { name: "Trie Data Structure Visualization", type: "Interactive", url: "https://www.cs.usfca.edu/~galles/visualization/Trie.html" },
+                    { name: "Bit Manipulation Tricks", type: "Article", url: "https://leetcode.com/discuss/general-discussion/1073221/All-about-Bit-Manipulation-Beginner-Intermediate-Advanced" }
+                ]
+            },
+            {
+                id: 'tries', label: 'Tries', phase: 4, problems: [
+                    { name: "Implement Trie", diff: "medium", url: "https://leetcode.com/problems/implement-trie-prefix-tree/", day: 77 },
+                    { name: "Design Add Search", diff: "medium", url: "https://leetcode.com/problems/design-add-and-search-words-data-structure/", day: 78 }
+                ]
+            },
+            {
+                id: 'advdp', label: 'Advanced DP', phase: 4, problems: [
+                    { name: "Longest Increasing Subseq", diff: "medium", url: "https://leetcode.com/problems/longest-increasing-subsequence/", day: 81 },
+                    { name: "Edit Distance", diff: "medium", url: "https://leetcode.com/problems/edit-distance/", day: 82 }
+                ]
+            }
+        ];
+        const edges = [
+            // Connect Prep to First Topics
+            { source: 'p1_prep', target: 'arrays' },
+            { source: 'arrays', target: 'pointers' },
+            { source: 'arrays', target: 'stack' },
+            { source: 'pointers', target: 'window' },
+            { source: 'pointers', target: 'linked' },
+
+            // Phase 2
+            { source: 'stack', target: 'p2_prep' },
+            { source: 'p2_prep', target: 'binary' },
+            { source: 'p2_prep', target: 'trees' },
+            { source: 'binary', target: 'trees' },
+            { source: 'linked', target: 'trees' },
+
+            // Phase 3
+            { source: 'trees', target: 'p3_prep' },
+            { source: 'p3_prep', target: 'heaps' },
+            { source: 'p3_prep', target: 'backtrack' },
+            { source: 'p3_prep', target: 'graphs' },
+
+            // Phase 4
+            { source: 'graphs', target: 'p4_prep' },
+            { source: 'backtrack', target: 'p4_prep' },
+            { source: 'p4_prep', target: 'tries' },
+            { source: 'p4_prep', target: 'advdp' },
+
+            { source: 'backtrack', target: 'dp' },
+            { source: 'dp', target: 'advdp' }
+        ];
+
+        // --- STATE ---
+        let solvedProblems = JSON.parse(localStorage.getItem('solved_v2')) || [];
+        let solvedDates = JSON.parse(localStorage.getItem('solved_dates')) || {};
+
+        const totalProblems = topics.reduce((acc, t) => acc + t.problems.length, 0);
+
+        // --- CYTOSCAPE ---
+        let cy;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            cy = cytoscape({
+                container: document.getElementById('cy'),
+                elements: [
+                    ...topics.map(t => ({
+                        data: {
+                            id: t.id,
+                            label: t.label,
+                            color: phases[t.phase].color,
+                            glow: phases[t.phase].glow,
+                            type: t.type || 'topic'
+                        }
+                    })),
+                    ...edges.map(e => ({ data: { source: e.source, target: e.target } }))
+                ],
+                style: [
+                    {
+                        selector: 'node',
+                        style: {
+                            'background-color': '#0d0d12',
+                            'border-width': 2,
+                            'border-color': 'data(color)',
+                            'width': 60,
+                            'height': 60,
+                            'label': 'data(label)',
+                            'color': '#fff',
+                            'font-family': 'Outfit',
+                            'font-size': 14,
+                            'font-weight': 600,
+                            'text-valign': 'bottom',
+                            'text-margin-y': 10,
+                            'text-background-opacity': 0,
+                            'shadow-blur': 25,
+                            'shadow-color': 'data(color)',
+                            'shadow-opacity': 0.6,
+                            'transition-property': 'background-color, border-width, shadow-blur',
+                            'transition-duration': '0.3s'
+                        }
+                    },
+                    {
+                        selector: 'node[type="lesson"]',
+                        style: {
+                            'shape': 'rectangle',
+                            'width': 40,
+                            'height': 40,
+                            'border-width': 1,
+                            'background-color': '#fff',
+                            'color': '#fff',
+                            'text-margin-y': 5
+                        }
+                    },
+                    {
+                        selector: 'edge',
+                        style: {
+                            'width': 2,
+                            'line-color': '#333',
+                            'target-arrow-color': '#333',
+                            'target-arrow-shape': 'triangle',
+                            'curve-style': 'bezier',
+                            'arrow-scale': 1.5,
+                            'transition-property': 'line-color, width, target-arrow-color',
+                            'transition-duration': '0.3s'
+                        }
+                    },
+                    {
+                        selector: 'node:selected',
+                        style: {
+                            'border-width': 4,
+                            'shadow-blur': 40
+                        }
+                    },
+                    {
+                        selector: '.highlighted',
+                        style: {
+                            'line-color': '#fff',
+                            'target-arrow-color': '#fff',
+                            'width': 4,
+                            'z-index': 999
+                        }
+                    },
+                    {
+                        selector: '.dimmed',
+                        style: {
+                            'opacity': 0.2
+                        }
+                    },
+                    {
+                        selector: '.neighbor',
+                        style: {
+                            'border-width': 4,
+                            'shadow-blur': 50
+                        }
+                    }
+                ],
+                layout: {
+                    name: 'dagre',
+                    rankDir: 'LR',
+                    spacingFactor: 1.1, // Tighter for more nodes
+                    nodeSep: 60,
+                    rankSep: 120
+                },
+                wheelSensitivity: 0.2
+            });
+
+            // Hover Effects
+            cy.on('mouseover', 'node', function (e) {
+                const node = e.target;
+                const neighbors = node.neighborhood();
+
+                cy.elements().addClass('dimmed');
+                node.removeClass('dimmed').addClass('neighbor');
+                neighbors.removeClass('dimmed').addClass('highlighted');
+                neighbors.nodes().addClass('neighbor');
+            });
+
+            cy.on('mouseout', 'node', function (e) {
+                cy.elements().removeClass('dimmed highlighted neighbor');
+            });
+
+            cy.on('tap', 'node', function (e) {
+                openModal(e.target.id());
+            });
+
+            updateGlobalStats();
+            renderHeatmap();
+        });
+
+        // --- HEATMAP LOGIC ---
+        function renderHeatmap() {
+            const container = document.getElementById('heatmap');
+            container.innerHTML = '';
+
+            const today = new Date();
+            const yearAgo = new Date();
+            yearAgo.setDate(today.getDate() - 364);
+
+            const dailyCounts = {};
+            Object.values(solvedDates).forEach(dateStr => {
+                dailyCounts[dateStr] = (dailyCounts[dateStr] || 0) + 1;
+            });
+
+            for (let i = 0; i < 365; i++) {
+                const currentDate = new Date(yearAgo);
+                currentDate.setDate(yearAgo.getDate() + i);
+                const dateStr = currentDate.toISOString().split('T')[0];
+                const count = dailyCounts[dateStr] || 0;
+
+                const cell = document.createElement('div');
+                cell.className = 'day-cell';
+
+                if (count > 0) cell.classList.add('l1');
+                if (count > 2) cell.classList.add('l2');
+                if (count > 4) cell.classList.add('l3');
+                if (count > 6) cell.classList.add('l4');
+
+                cell.setAttribute('data-tooltip', `${dateStr}: ${count} completed`);
+                container.appendChild(cell);
+            }
+        }
+
+        // --- MODAL ---
+        const modal = document.getElementById('modal-overlay');
+
+        function openModal(id) {
+            const topic = topics.find(t => t.id === id);
+            const isLesson = topic.type === 'lesson';
+            const solvedCount = topic.problems.filter(p => solvedProblems.includes(p.name)).length;
+
+            document.getElementById('m-title').innerText = topic.label;
+            document.getElementById('m-title').style.color = phases[topic.phase].color;
+            document.getElementById('m-progress').innerText = `${solvedCount} / ${topic.problems.length} Completed`;
+
+            const body = document.getElementById('m-body');
+            body.innerHTML = '';
+
+            topic.problems.forEach(p => {
+                const isSolved = solvedProblems.includes(p.name);
+
+                if (isLesson) {
+                    body.innerHTML += `
+                        <div class="lesson-row ${isSolved ? 'completed' : ''}">
+                            <div class="problem-info">
+                                <span class="p-title">${p.name}</span>
+                                <div class="p-meta">
+                                    <span class="lesson-type">${p.type}</span>
+                                </div>
+                            </div>
+                            <div class="p-actions">
+                                <a href="${p.url}" target="_blank" class="btn-read">Read / Watch</a>
+                                <button class="toggle-check ${isSolved ? 'active' : ''}" onclick="toggleSolve('${p.name}', '${id}')">
+                                    <svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    body.innerHTML += `
+                        <div class="problem-row ${isSolved ? 'completed' : ''}">
+                            <div class="problem-info">
+                                <span class="p-title">${p.name}</span>
+                                <div class="p-meta">
+                                    <span class="diff-tag ${p.diff}">${p.diff}</span> • Day ${p.day}
+                                </div>
+                            </div>
+                            <div class="p-actions">
+                                <a href="${p.url}" target="_blank" class="btn-link">Solve</a>
+                                <button class="toggle-check ${isSolved ? 'active' : ''}" onclick="toggleSolve('${p.name}', '${id}')">
+                                    <svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }
+            });
+
+            modal.classList.add('open');
+        }
+
+        function closeModal() {
+            modal.classList.remove('open');
+        }
+
+        modal.onclick = (e) => {
+            if (e.target === modal) closeModal();
+        }
+
+        function toggleSolve(name, topicId) {
+            const todayStr = new Date().toISOString().split('T')[0];
+
+            if (solvedProblems.includes(name)) {
+                solvedProblems = solvedProblems.filter(n => n !== name);
+                delete solvedDates[name];
+            } else {
+                solvedProblems.push(name);
+                solvedDates[name] = todayStr;
+            }
+
+            localStorage.setItem('solved_v2', JSON.stringify(solvedProblems));
+            localStorage.setItem('solved_dates', JSON.stringify(solvedDates));
+
+            openModal(topicId);
+            updateGlobalStats();
+            renderHeatmap();
+        }
+
+        function updateGlobalStats() {
+            const elParams = document.getElementById('problems-solved');
+            const elPct = document.getElementById('total-progress');
+
+            if (elParams && elPct) {
+                elParams.innerText = `${solvedProblems.length} / ${totalProblems}`;
+                elPct.innerText = `${Math.round((solvedProblems.length / totalProblems) * 100)}%`;
+            }
+        }
+
+    </script>
+</body>
+
+</html>
